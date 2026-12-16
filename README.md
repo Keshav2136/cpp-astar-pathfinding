@@ -1,58 +1,140 @@
 # C++ A* Pathfinding
 
-![C++](https://img.shields.io/badge/C%2B%2B-00599C?style=for-the-badge&logo=cplusplus&logoColor=white)
+A* (A-star) pathfinding on a grid, in C++17 with no external dependencies.
+Beginner-to-medium level: a small reusable library (`src/AStar.h` /
+`src/AStar.cc`), a command-line demo that prints the path through a maze,
+and a test suite.
 
-An implementation of the A* (A-star) search algorithm in C++ for finding the shortest path between two points on a grid, using a heuristic to guide the search efficiently toward the goal.
+## Features
 
-## 🛠️ Tech Stack
-- C++17
-- CMake (if included in the archive)
-- STL data structures (priority queue, unordered maps/sets)
+- Cheapest path between a start and a goal cell, or a clear "no path" result
+- 4-directional movement (Manhattan heuristic) or optional 8-directional
+  diagonal movement (octile heuristic, diagonal cost `sqrt(2)`)
+- Diagonal steps cannot cut corners between two walls
+- Weighted terrain: cells `1`-`9` cost that much to enter, so the search
+  prefers a cheap detour over an expensive shortcut
+- Reports path, total cost, and how many cells were expanded
+- Input validation: empty/ragged grids, unknown characters, missing or
+  duplicate `S`/`G`, and out-of-grid coordinates throw
+  `std::invalid_argument` instead of crashing
 
-## 📦 Project Archive
-The full source code is provided in `cpp-astar-pathfinding.zip` in this repository. Download and unzip it to explore or run the project.
+## How it works
 
-## 🚀 Getting Started
+A* expands cells in order of `f = g + h`, where `g` is the known cost from
+the start and `h` is an admissible estimate of the remaining cost
+(Manhattan distance for 4-directional movement, octile distance when
+diagonals are allowed). Because the heuristic never overestimates, the
+first time the goal is expanded its path is optimal, while the heuristic
+still steers the search towards the goal instead of exploring everywhere
+like plain Dijkstra/BFS would. The open set is a binary heap
+(`std::priority_queue`), so the search runs in `O(E log V)` time on a grid
+of `V` cells.
 
-### Prerequisites
-- C++17 compiler (GCC or Clang)
-- CMake 3.5 or newer (if the archive includes `CMakeLists.txt`)
+## Grid format
 
-### 1. Unzip the project
-```bash
-unzip cpp-astar-pathfinding.zip
-cd cpp-astar-pathfinding
-```
-If the extracted folder has a different name, `cd` into that folder.
+One row per line, all rows the same width:
 
-### 2. Build with CMake
+| Character | Meaning |
+|---|---|
+| `.` | free cell, cost 1 to enter |
+| `#` | wall |
+| `1`-`9` | free cell with that entry cost (weighted terrain) |
+| `S` | start |
+| `G` | goal |
+
+## Build and run
+
+Requires a C++17 compiler and CMake 3.16+.
+
 ```bash
 cmake -S . -B build
-cmake --build build -j
+cmake --build build
+
+./build/astar                       # built-in demo maze
+./build/astar examples/maze.txt     # your own grid file
+./build/astar examples/maze.txt --diagonal
 ```
-If there is no `CMakeLists.txt`, compile the sources directly, for example:
+
+No CMake? Compile directly:
 
 ```bash
-g++ -std=c++17 -O2 -o astar src/*.cpp
+g++ -std=c++17 -O2 -Isrc src/main.cc src/AStar.cc -o astar
+./astar
 ```
-Adjust the source paths to match the archive layout.
 
-### 3. Run tests (if included)
+Exit codes: `0` path found, `1` no path, `2` usage/input error.
+
+### Example output
+
+```text
+$ ./build/astar examples/maze.txt
+S..#......
+*#.#.####.
+*#...#..#.
+*#####.#..
+*....#.#.#
+*###.#.#.#
+***#...#.#
+.#*#####.#
+.#*******G
+Path found: 18 cells, cost 17.00, cells visited: 32
+```
+
+`*` marks the path from `S` to `G`.
+
+## Tests
+
 ```bash
-ctest --test-dir build
+./build/astar_test
+# or
+ctest --test-dir build --output-on-failure
 ```
 
-### 4. Run the application
-```bash
-./build/cpp-astar-pathfinding
+Covers: straight-line cost, optimal detour around a wall, unreachable
+goal, start equals goal, diagonal vs 4-directional cost, no corner
+cutting, weighted-terrain route choice, explicit start/goal, and
+malformed-input errors. All 11 checks pass.
+
+## Use as a library
+
+```cpp
+#include "AStar.h"
+
+std::vector<std::string> grid = {
+    "S..#.",
+    ".#.#.",
+    ".#..G",
+};
+
+AStarResult r = findPath(grid);            // S/G taken from the grid
+// AStarResult r = findPath(grid, true);   // allow diagonal movement
+// AStarResult r = findPath(grid, Point{0, 0}, Point{2, 4});
+
+if (r.found) {
+    // r.path: start..goal cells, r.cost: total cost, r.visited: expansions
+}
 ```
-If the executable has a different name, run the binary produced in the `build` folder (or `./astar` if you compiled it directly). This is a console application, so it does not open a network port.
 
-## 🧭 How A* Works
-A* explores nodes in order of `f(n) = g(n) + h(n)`, where `g(n)` is the cost from the start to node `n` and `h(n)` is a heuristic estimate (such as Manhattan distance on a grid) from `n` to the goal. With an admissible heuristic, the first path found to the goal is optimal.
+## Project structure
 
-## 👤 Author
-**Keshav Sharma** — Software Engineer
-- GitHub: https://github.com/Keshav2136
-- Portfolio: https://developer.fluxiondynamic.com
-- LinkedIn: https://www.linkedin.com/in/keshav2136
+```text
+cpp-astar-pathfinding/
+├── CMakeLists.txt
+├── README.md
+├── examples/
+│   └── maze.txt
+├── src/
+│   ├── AStar.h      # public API: Point, AStarResult, findPath
+│   ├── AStar.cc     # A* implementation
+│   └── main.cc      # CLI demo
+└── tests/
+    └── astar_test.cc
+```
+
+## Limitations
+
+- Grid worlds only: no continuous coordinates, navmeshes, or dynamic
+  obstacles that move during the search
+- The whole grid is held in memory; very large maps would want a
+  hierarchical or jump-point approach
+- Terrain costs are single digits (1-9); start/goal cells always cost 1
